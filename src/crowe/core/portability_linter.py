@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 from typing import List, Set
+from brett.core.padding import analizar_archivo_c
 from crowe.core.models import PortabilityIssue
 from crowe.core.preprocesador import enmascarar_bloques_inactivos
 
@@ -113,4 +114,42 @@ def lint_file_portability(file_path: Path) -> List[PortabilityIssue]:
                     suggestion=suggestion
                 ))
 
-    return issues
+    return issues + _auditar_structs_abi_32(file_path)
+
+
+def _auditar_structs_abi_32(file_path: Path) -> List[PortabilityIssue]:
+    """Detecta structs cuyo tamaño o padding cambia entre 64 bits (x86_64) y 32 bits (i386)."""
+    if file_path.suffix.lower() not in {".c", ".h"}:
+        return []
+    structs_64 = analizar_archivo_c(file_path, abi="x86_64")
+    if not structs_64:
+        return []
+    structs_32 = {(s.nombre, s.linea): s for s in analizar_archivo_c(file_path, abi="i386")}
+    hallazgos: List[PortabilityIssue] = []
+    for s64 in structs_64:
+        s32 = structs_32.get((s64.nombre, s64.linea))
+        if s32 is None:
+            continue
+        if (
+            s64.tamanio_total_bytes == s32.tamanio_total_bytes
+            and s64.bytes_padding_desperdiciados == s32.bytes_padding_desperdiciados
+        ):
+            continue
+        hallazgos.append(PortabilityIssue(
+            code="CRW006",
+            category="ABI_32_BITS",
+            severity="INFO",
+            file_path=str(file_path),
+            line_number=s64.linea,
+            line_content=f"struct {s64.nombre}",
+            message=(
+                f"El layout de 'struct {s64.nombre}' cambia entre 64 bits "
+                f"(x86_64: {s64.tamanio_total_bytes} B, padding {s64.bytes_padding_desperdiciados} B) "
+                f"y 32 bits (i386: {s32.tamanio_total_bytes} B, padding {s32.bytes_padding_desperdiciados} B)."
+            ),
+            suggestion=(
+                "Usá tipos de ancho fijo (<stdint.h>) y evitá serializar structs en crudo entre "
+                "arquitecturas de 32 y 64 bits; podés inspeccionar el detalle con `brett audit --abi i386`."
+            ),
+        ))
+    return hallazgos
