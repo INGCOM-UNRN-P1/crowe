@@ -35,7 +35,7 @@ dependencies = [
     # Núcleo común del ecosistema (N-ECO-14): contrato de línea de comandos y textos en español.
     "yutani @ git+https://github.com/INGCOM-UNRN/yutani@6e42d7ab8b89a1084381f8aea0999a498a844f6c",
     # Motor de layout de structs por ABI (x86_64 vs i386 32 bits).
-    "brett @ git+https://github.com/INGCOM-UNRN-P1/brett@b3722d0665d746afeaa9b39adbb84c60566690d8",
+    "brett @ git+https://github.com/INGCOM-UNRN-P1/brett@a5d1c737b35c227bb47cbc41943c8c9174ec52e6",
 ]
 
 [project.urls]
