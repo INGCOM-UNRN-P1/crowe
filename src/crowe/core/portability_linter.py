@@ -18,11 +18,46 @@ _CHAR_LITERAL_NEGATIVO = re.compile(r'\bchar\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*-\d+
 _VLA_CANDIDATA = re.compile(r'\b[a-zA-Z0-9_]+\s+[a-zA-Z_][a-zA-Z0-9_]*\s*\[\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\]\s*;')
 
 
+def _identificador_de(node) -> str:
+    actual = node
+    while actual is not None:
+        if actual.type == "identifier":
+            return (actual.text or b"").decode("utf-8", errors="replace")
+        sub = actual.child_by_field_name("declarator")
+        if sub is None:
+            sub = next((c for c in actual.children if c.is_named), None)
+        actual = sub
+    return ""
+
+
 def _recolectar_chars_y_macros(contenido: str) -> tuple[Set[str], Set[str]]:
-    """Recorre el archivo completo para saber qué identificadores son `char` y cuáles macros."""
-    chars = set(m.group(1) for m in _DECL_CHAR.finditer(contenido))
-    macros = set(m.group(1) for m in _DEFINE_MACRO.finditer(contenido))
-    return chars, macros
+    """Recorre el AST para saber qué identificadores son `char` y cuáles macros `#define`."""
+    try:
+        from yutani.ts_queries import ejecutar_consulta, parsear_c, texto_nodo
+
+        raiz = parsear_c(contenido, filtrar_if0=True)
+        chars: Set[str] = set()
+        for m in ejecutar_consulta(raiz, '(declaration type: (primitive_type) @t (#eq? @t "char")) @decl'):
+            decl = m["decl"][0]
+            for hijo in decl.children:
+                if hijo.type in ("init_declarator", "array_declarator", "pointer_declarator", "identifier"):
+                    ident = _identificador_de(hijo)
+                    if ident:
+                        chars.add(ident)
+        macros: Set[str] = set()
+        for m in ejecutar_consulta(
+            raiz,
+            "[(preproc_def name: (identifier) @m) (preproc_function_def name: (identifier) @m)]",
+        ):
+            for n in m.get("m", []):
+                nombre = texto_nodo(n)
+                if nombre:
+                    macros.add(nombre)
+        return chars, macros
+    except ImportError:
+        chars = set(m.group(1) for m in _DECL_CHAR.finditer(contenido))
+        macros = set(m.group(1) for m in _DEFINE_MACRO.finditer(contenido))
+        return chars, macros
 
 # Reglas estáticas de portabilidad
 PATTERNS = [
